@@ -30,7 +30,7 @@ services:
     # container OOM-killed under load. ~50% of the limit is the safe ratio.
     command: ["mongod", "--wiredTigerCacheSizeGB", "0.25"]
     volumes:
-      - mongo-data:/data/db
+      - /opt/docker/cellarion/mongo:/data/db
     deploy:
       resources:
         limits:
@@ -74,7 +74,7 @@ services:
       # always be rebuilt from MongoDB (MEILI_FORCE_REINDEX).
       - MEILI_UPGRADE_DB=true
     volumes:
-      - meili-data:/meili_data
+      - /opt/docker/cellarion/meilisearch:/meili_data
     deploy:
       resources:
         limits:
@@ -220,7 +220,7 @@ services:
       - OIDC_SCOPES=${OIDC_SCOPES:-}
       - OIDC_TRUST_EMAIL_VERIFIED=${OIDC_TRUST_EMAIL_VERIFIED:-}
     volumes:
-      - image-data:/app/uploads
+      - /opt/docker/cellarion/uploads:/app/uploads
     deploy:
       resources:
         limits:
@@ -282,108 +282,13 @@ services:
       resources:
         limits:
           memory: 64M
-    # 8080: nginxinc/nginx-unprivileged serve stage — non-root nginx cannot
-    # bind :80. Local port 80 mapping lives in docker-compose.override.yml.
-    expose:
-      - "8080"
     networks:
-      - web
+      - proxy
       - default
-    labels:
-      traefik.enable: "true"
-      traefik.docker.network: "web"
-      traefik.http.routers.cellarion.rule: "Host(`cellarion.app`)"
-      traefik.http.routers.cellarion.entrypoints: "web"
-      traefik.http.services.cellarion.loadbalancer.server.port: "8080"
     depends_on:
       backend:
         condition: service_healthy
 
-  # Umami — privacy-friendly self-hosted analytics. Only loaded by the frontend when
-  # VITE_UMAMI_URL and VITE_UMAMI_WEBSITE_ID are set at build time, so this
-  # service is optional and inert without those vars.
-  umami:
-    # Digest-pinned (security audit L-11): `:postgresql-latest` is a fully
-    # moving tag — the worst supply-chain case. Dependabot's docker-compose
-    # ecosystem bumps it.
-    image: ghcr.io/umami-software/umami:postgresql-latest@sha256:b64f40400d77bcadd39cf5c62a1e368c99524ca442024f96e1133355a19a5dbc
-    container_name: cellarion-umami
-    restart: unless-stopped
-    # Opt-in: only starts with `docker compose --profile analytics up`. It is
-    # useless without the build-time VITE_UMAMI_* vars anyway, so keeping it down
-    # by default lets us drop the weak fallback secrets that used to ship here.
-    # Set strong UMAMI_DB_PASSWORD / UMAMI_APP_SECRET in .env before enabling the
-    # profile (an empty password makes Postgres/Umami fail to start — fail-closed,
-    # and never a guessable committed default). Matches docker-compose.prod.yml.
-    profiles: ["analytics"]
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    environment:
-      - DATABASE_URL=postgresql://umami:${UMAMI_DB_PASSWORD}@umami-db:5432/umami
-      - DATABASE_TYPE=postgresql
-      - APP_SECRET=${UMAMI_APP_SECRET}
-    deploy:
-      resources:
-        limits:
-          memory: 256M
-    expose:
-      - "3000"
-    networks:
-      - web
-      - default
-    labels:
-      traefik.enable: "true"
-      traefik.docker.network: "web"
-      traefik.http.routers.umami.rule: "Host(`analytics.cellarion.app`)"
-      traefik.http.routers.umami.entrypoints: "web"
-      traefik.http.services.umami.loadbalancer.server.port: "3000"
-    depends_on:
-      umami-db:
-        condition: service_healthy
-
-  umami-db:
-    # Digest-pinned (security audit L-11). Dependabot's docker-compose ecosystem
-    # bumps it.
-    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
-    container_name: cellarion-umami-db
-    restart: unless-stopped
-    profiles: ["analytics"]
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    # Entrypoint starts as root, fixes PGDATA ownership/permissions, then
-    # su-exec's down to the postgres user — the minimal caps that needs.
-    cap_add:
-      - CHOWN
-      - DAC_OVERRIDE
-      - FOWNER
-      - SETGID
-      - SETUID
-    environment:
-      - POSTGRES_DB=umami
-      - POSTGRES_USER=umami
-      - POSTGRES_PASSWORD=${UMAMI_DB_PASSWORD}
-    volumes:
-      - umami-db-data:/var/lib/postgresql/data
-    deploy:
-      resources:
-        limits:
-          memory: 128M
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U umami -d umami"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-volumes:
-  mongo-data:
-  meili-data:
-  image-data:
-  umami-db-data:
-
 networks:
-  web:
+  proxy:
     external: true
