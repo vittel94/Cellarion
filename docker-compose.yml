@@ -264,8 +264,6 @@ services:
       context: ./frontend
       args:
         APP_VERSION: ${APP_VERSION:-dev}
-        VITE_UMAMI_URL: ${VITE_UMAMI_URL:-}
-        VITE_UMAMI_WEBSITE_ID: ${VITE_UMAMI_WEBSITE_ID:-}
         VITE_SITE_URL: ${VITE_SITE_URL:-}
     container_name: cellarion-frontend
     restart: unless-stopped
